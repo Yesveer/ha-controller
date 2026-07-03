@@ -1,0 +1,161 @@
+{{- if .Capabilities.APIVersions.Has "acid.zalan.do/v1" }}
+apiVersion: "acid.zalan.do/v1"
+kind: postgresql
+metadata:
+  name: {{ .Values.pgcluster.name }}-postgresql-cluster
+  namespace: {{ .Release.Namespace }}
+  labels:
+    application: keycloak
+#    environment: demo
+spec: 
+  dockerImage: {{ .Values.images.spilo.repository | default .Values.global.repository }}/{{ .Values.images.spilo.image }}:{{ .Values.images.spilo.tag | default .Values.global.releaseTag }}
+  teamId: "keycloak"
+  numberOfInstances: {{ .Values.pgcluster.replica }}
+  users:  # Application/Robot users
+    zalando:
+    - superuser
+    - createdb
+    keycloak: []
+  databases:
+    keycloak: keycloak
+#  usersWithSecretRotation:
+#  - foo_user
+#  usersWithInPlaceSecretRotation:
+#  - flyway
+#  - bar_owner_user
+  enableMasterLoadBalancer: {{ .Values.pgcluster.loadBalancer.master }}
+  enableReplicaLoadBalancer: {{ .Values.pgcluster.loadBalancer.replica }}
+{{- if and .Values.pgcluster.standbyCluster .Values.pgcluster.standbyCluster.enabled }}
+  standby:
+    standby_host: {{ .Values.pgcluster.standbyCluster.host | quote }}
+    standby_port: {{ .Values.pgcluster.standbyCluster.port | quote }}
+{{- end }}
+  enableConnectionPooler: false # enable/disable connection pooler deployment
+  enableReplicaConnectionPooler: false # set to enable connectionPooler for replica service
+  enableMasterPoolerLoadBalancer: false
+  enableReplicaPoolerLoadBalancer: false
+  allowedSourceRanges:  # load balancers' source ranges for both master and replica services
+  - 127.0.0.1/32
+  preparedDatabases: {}
+  postgresql:
+    version: {{ .Values.pgcluster.postgresVersion | quote }}
+    parameters:  # Expert section
+      shared_buffers: "32MB"
+      max_connections: "{{ .Values.pgcluster.configurationOverride.maxConnections }}"
+      log_statement: "all"
+  volume:
+    size: {{ .Values.pgcluster.volume.size }}
+  {{- if .Values.global.storageClass }}
+    storageClass: {{ .Values.global.storageClass }}
+  {{- end }}
+#    selector:
+#      matchExpressions:
+#        - { key: flavour, operator: In, values: [ "banana", "chocolate" ] }
+#      matchLabels:
+#        environment: dev
+#        service: postgres
+  
+  additionalVolumes: []
+    # - name: data
+    #   mountPath: /home/postgres/pgdata/partitions
+    #   targetContainers:
+    #     - postgres
+    #   volumeSource:
+    #     PersistentVolumeClaim:
+    #       claimName: pvc-postgresql-data-partitions
+    #       readyOnly: false    
+  resources: 
+    {{- toYaml .Values.pgcluster.resources | nindent 4 }}
+  patroni:
+    failsafe_mode: false
+    initdb:
+      encoding: "UTF8"
+      locale: "en_US.UTF-8"
+      data-checksums: "true"
+    pg_hba:
+      - local   all             all                                   trust
+      - hostssl all             +zalandos    127.0.0.1/32       pam
+      - host    all             all                127.0.0.1/32       md5
+      - hostssl all             +zalandos    ::1/128            pam
+      - host    all             all                ::1/128            md5
+      - local   replication     standby                    trust
+      - hostssl replication     standby      all                      md5
+      - hostssl all             +zalandos    all                pam
+      - hostssl all             all                all                md5
+      {{- range .Values.pgcluster.pg_hba }}
+      - {{ . }}
+      {{- end }}
+
+# overwrite custom properties for connection pooler deployments
+  connectionPooler:
+    numberOfInstances: {{ .Values.pgcluster.connectionPooler.instances }}
+    mode: "transaction"
+    schema: "pooler"
+    user: "pooler"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 250Mi
+      limits:
+        cpu: "500m"
+        memory: 500Mi
+
+  initContainers:
+  - name: date
+    image: {{ .Values.images.busybox.repository | default .Values.global.repository }}/{{ .Values.images.busybox.image }}
+    command: [ "/bin/date" ]
+  {{- if .Values.pgcluster.monitoring.enabled }}
+  sidecars:
+  - name: "postgres-exporter"
+    image: "{{ index .Values.images "postgres-exporter" "repository" | default .Values.global.repository }}/{{ index .Values.images "postgres-exporter" "image" }}:{{ index .Values.images "postgres-exporter" "tag" | default .Values.global.releaseTag }}"
+    ports:
+    - name: exporter
+      containerPort: 9187
+      protocol: TCP
+    resources:
+      limits:
+        cpu: 500m
+        memory: 500Mi
+      requests:
+        cpu: 100m
+        memory: 100Mi
+    env:
+      - name: "DATA_SOURCE_URI"
+        value: "$(POD_NAME)/postgres?sslmode=require"
+      - name: "DATA_SOURCE_USER"
+        value: "$(POSTGRES_USER)"
+      - name: "DATA_SOURCE_PASS"
+        value: "$(POSTGRES_PASSWORD)"
+      - name: "PG_EXPORTER_AUTO_DISCOVER_DATABASES"
+        value: "true"
+  {{- end }}
+---
+{{- if .Values.pgcluster.monitoring.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.pgcluster.name }}-postgresql-cluster-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    application: spilo
+    team: keycloak
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9187"
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgres-exporter
+      port: 9187
+      protocol: TCP
+      targetPort: 9187
+    - name: patroni-metrics
+      port: 8008
+      protocol: TCP
+      targetPort: 8008
+  selector:
+    application: spilo
+    team: keycloak
+    cluster-name: {{ .Values.pgcluster.name }}-postgresql-cluster
+{{- end }}
+{{- end }}

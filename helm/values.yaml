@@ -1,0 +1,68 @@
+image:
+  repository: kaa1bhairav/ha-controller
+  tag: "latest"
+  pullPolicy: Always
+
+config:
+  # REQUIRED — must match the key used in ringState below (e.g. "cluster1")
+  myClusterName: ""
+  namespace: keycloak
+  checkInterval: "30"
+  failThreshold: "3"
+
+  # List of PostgreSQL clusters to manage — standby creation + failover for each.
+  # Each entry needs a unique replNodePort (NodePort for streaming replication).
+  # Add more entries here to manage additional postgres clusters in the same namespace.
+  managedClusters:
+    - name: ccs-postgresql-cluster
+      helmRelease: ccs-postgresql-cluster
+      replNodePort: "32432"
+      initialPVCSizeGi: 5
+      pvcGrowthGi: 1
+    - name: keycloak-postgresql-cluster
+      helmRelease: keycloak-postgresql-cluster
+      replNodePort: "32433"
+      initialPVCSizeGi: 5
+      pvcGrowthGi: 1
+
+  # Optional manual one-shot command: status | sync-state | force-failover | force-promote | rotate-annotations
+  manualCmd: ""
+
+# Initial ring topology — deployed as the ha-ring-state-{release} ConfigMap on each cluster.
+# After the first failover the controller updates these values automatically.
+# primary / standby / spare must match the cluster keys below (cluster1, cluster2, cluster3).
+ringState:
+  primary: cluster1
+  standby: cluster2
+  spare: ""
+
+  cluster1:
+    context: ""
+    nodeIP: ""
+    nodeName: ""
+
+  cluster2:
+    context: ""
+    nodeIP: ""
+    nodeName: ""
+
+  # Leave all fields empty for a 2-cluster setup
+  cluster3:
+    context: ""
+    nodeIP: ""
+    nodeName: ""
+
+# Name of the Secret containing the merged kubeconfig file.
+kubeconfigSecretName: ha-controller-kubeconfig
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

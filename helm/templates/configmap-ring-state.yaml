@@ -1,0 +1,26 @@
+{{- if not (lookup "v1" "ConfigMap" (include "ha-controller.namespace" .) (include "ha-controller.ringStateCM" .)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ha-controller.ringStateCM" . }}
+  namespace: {{ include "ha-controller.namespace" . }}
+  labels:
+    app: {{ include "ha-controller.fullname" . }}
+    ha-controller/pg-cluster: {{ .Values.config.pgClusterName | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+    ha-controller/managed: "true"
+data:
+  primary: {{ .Values.ringState.primary | quote }}
+  standby: {{ .Values.ringState.standby | quote }}
+  spare: {{ .Values.ringState.spare | quote }}
+  cluster1_context: {{ .Values.ringState.cluster1.context | quote }}
+  cluster1_node_ip: {{ .Values.ringState.cluster1.nodeIP | quote }}
+  cluster1_node_name: {{ .Values.ringState.cluster1.nodeName | quote }}
+  cluster2_context: {{ .Values.ringState.cluster2.context | quote }}
+  cluster2_node_ip: {{ .Values.ringState.cluster2.nodeIP | quote }}
+  cluster2_node_name: {{ .Values.ringState.cluster2.nodeName | quote }}
+  cluster3_context: {{ .Values.ringState.cluster3.context | quote }}
+  cluster3_node_ip: {{ .Values.ringState.cluster3.nodeIP | quote }}
+  cluster3_node_name: {{ .Values.ringState.cluster3.nodeName | quote }}
+{{- end }}

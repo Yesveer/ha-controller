@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ha-controller.fullname" . }}
+  namespace: {{ include "ha-controller.namespace" . }}
+  labels:
+    app: {{ include "ha-controller.fullname" . }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "ha-controller.fullname" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "ha-controller.fullname" . }}
+    spec:
+      serviceAccountName: {{ include "ha-controller.fullname" . }}
+      containers:
+        - name: ha-controller
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: MY_CLUSTER_NAME
+              value: {{ required "config.myClusterName is required" .Values.config.myClusterName | quote }}
+            - name: NAMESPACE
+              value: {{ .Values.config.namespace | quote }}
+            - name: CONTROLLER_RELEASE_NAME
+              value: {{ include "ha-controller.fullname" . | quote }}
+            - name: MANAGED_CLUSTERS
+              value: {{ .Values.config.managedClusters | toJson | quote }}
+            - name: CHECK_INTERVAL
+              value: {{ .Values.config.checkInterval | quote }}
+            - name: FAIL_THRESHOLD
+              value: {{ .Values.config.failThreshold | quote }}
+            - name: KUBECONFIG
+              value: /kubeconfig/config
+            - name: CONTROLLER_IMAGE
+              value: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            {{- if .Values.config.manualCmd }}
+            - name: MANUAL_CMD
+              value: {{ .Values.config.manualCmd | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: kubeconfig
+              mountPath: /kubeconfig
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: kubeconfig
+          secret:
+            secretName: {{ .Values.kubeconfigSecretName }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

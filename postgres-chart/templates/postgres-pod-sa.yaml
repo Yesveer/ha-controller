@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres-pod
+  namespace: {{ .Release.Namespace }}
+imagePullSecrets:
+- name: docker-registry-key

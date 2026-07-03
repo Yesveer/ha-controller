@@ -1,0 +1,65 @@
+## Necessary rbac required to manage checks for keycloak postgresql HA custom resource
+---
+{{- if .Capabilities.APIVersions.Has "acid.zalan.do/v1" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak-postgresql-operator
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak-postgresql-operator
+  namespace: {{ .Release.Namespace }}
+rules:
+# all verbs allowed for custom operator resources
+- apiGroups:
+  - acid.zalan.do
+  resources:
+  - postgresqls
+  - postgresqls/status
+  verbs:
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+# to CRUD services to point to Postgres cluster instances
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - delete
+  - get
+  - patch
+  - update
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak-postgresql-operator
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: keycloak-postgresql-operator
+subjects:
+- kind: ServiceAccount
+  name: keycloak-postgresql-operator
+  namespace: {{ .Release.Namespace }}
+{{- end }}

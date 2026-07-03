@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ha-controller
+description: HA Ring Controller — monitors Postgres replication and auto-fails over across a 2-or-3 cluster Cilium ClusterMesh ring.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

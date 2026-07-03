@@ -1,0 +1,6 @@
+dependencies:
+- name: postgres-operator
+  repository: file://components/postgres-operator
+  version: 1.12.2
+digest: sha256:24010a2de5b9bdfdd63fd7822e3c1e0312e4ccd6453ede9d9e520e00de51faf4
+generated: "2026-04-24T13:21:53.470177+05:30"

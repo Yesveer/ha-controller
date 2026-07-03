@@ -1,0 +1,144 @@
+{{- if .Values.pgbackup.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keycloakpg-backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.pgbackup.persistence.size }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keycloakpg-backup-s3-creds
+  namespace: {{ .Release.Namespace }}
+type: Opaque
+stringData:
+  S3_PREFIX: {{ .Values.pgbackup.s3.prefix | quote }}
+  S3_BUCKET: {{ .Values.pgbackup.s3.bucket }}
+  AWS_ACCESS_KEY_ID: {{ .Values.pgbackup.s3.accesskey | quote  }}
+  AWS_SECRET_ACCESS_KEY: {{ .Values.pgbackup.s3.secretkey | quote  }}
+  S3_ENDPOINT_URL: {{ .Values.pgbackup.s3.endpoint | quote  }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloakpg-backup
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - args:
+              - -ec
+              # the script wait untill the snapshot file is available
+              # then upload to s3
+              # for folks using non-aws S3 like IBM Cloud Object Storage service, add a `--endpoint-url` option
+              # run `aws --endpoint-url <https://your_s3_endpoint> s3 cp ...`
+              # change the s3://<path> to your desired location
+              - |
+                # set variables for filename
+                cd /backups
+                filename=$(ls pg-*.sql.gz | tail -n 1)
+          
+                # Upload file to S3 bucket
+                /s5cmd  cp ${filename} s3://$S3_BUCKET/$S3_PREFIX/keycloak-postgres/${filename}              
+                
+                # List all files in the bucket
+                file_list=$(/s5cmd ls s3://$S3_BUCKET/$S3_PREFIX/keycloak-postgres/ | awk '{print $NF}')
+                
+                # Count the number of files in the bucket
+                file_count=$(echo "${file_list}" | wc -l)
+                
+                # If there are more than RETAIN_COUNT files, delete the oldest ones
+                if [ "${file_count}" -gt "$RETAIN_COUNT" ]; then
+                  files_to_delete=$((file_count - $RETAIN_COUNT))
+                  echo "Deleting ${files_to_delete} old files..."
+                  echo "${file_list}" | head -n "${files_to_delete}" | while read -r file; do
+                    echo $ {file}
+                    /s5cmd rm "s3://$S3_BUCKET/$S3_PREFIX/keycloak-postgres/${file}"
+                  done
+                fi
+                
+                #If there are more than RETAIN_COUNT files, delete the oldest ones for pv
+                
+                find /backups/* -mtime +3 -exec rm -f {} \; 2> /dev/null                 
+                
+            command:
+            - /bin/sh
+            env:
+            - name: S3_PREFIX
+              valueFrom:
+                secretKeyRef:
+                  name: keycloakpg-backup-s3-creds
+                  key: S3_PREFIX            
+            - name: RETAIN_COUNT
+              value: {{ .Values.pgbackup.s3.retainCount | quote }}
+            - name: S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: keycloakpg-backup-s3-creds
+                  key: S3_BUCKET
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: keycloakpg-backup-s3-creds
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: keycloakpg-backup-s3-creds
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: S3_ENDPOINT_URL
+              valueFrom:
+                secretKeyRef:
+                  name: keycloakpg-backup-s3-creds
+                  key: S3_ENDPOINT_URL
+            image: {{ .Values.global.repository }}/s5cmd:v2.2.2
+            imagePullPolicy: IfNotPresent
+            name: upload
+            volumeMounts:
+            - mountPath: /backups
+              name: backup-volume
+          initContainers:
+          - args:
+            - |
+              BACKUP_FILE=/backups/pg-keycloak-$(date +"%Y-%m-%d-%H-%M-%S").sql.gz
+              PGPASSWORD=$PGPASSWORD pg_dump -cC -h $POSTGRES_HOST -U $POSTGRES_USER -d $POSTGRES_DATABASE | gzip > $BACKUP_FILE
+            command:
+            - /bin/sh
+            - -c
+            env:
+            - name: POSTGRES_DATABASE
+              value: "{{ include "postgresql.database" . }}"
+            - name: POSTGRES_HOST
+              value: "{{ include "postgresql.host" . }}"
+            - name: POSTGRES_PORT
+              value: "{{ include "postgresql.port" . }}"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: "{{ include "postgresql.secretName" . }}"
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: "{{ include "postgresql.secretName" . }}"
+                  key: password
+            image: {{ .Values.images.postgres.repository | default .Values.global.repository }}/{{ .Values.images.postgres.image }}:{{ .Values.images.postgres.tag | default .Values.global.releaseTag }}
+            imagePullPolicy: IfNotPresent
+            name: pg-dump
+            volumeMounts:
+            - mountPath: /backups
+              name: backup-volume
+          restartPolicy: OnFailure
+          volumes:
+          - name: backup-volume
+            persistentVolumeClaim:
+              claimName: keycloakpg-backup
+  schedule: {{ .Values.pgbackup.schedule }}
+{{- end }}

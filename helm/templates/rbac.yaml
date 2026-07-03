@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "ha-controller.fullname" . }}
+  namespace: {{ include "ha-controller.namespace" . }}
+  labels:
+    app: {{ include "ha-controller.fullname" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "ha-controller.fullname" . }}
+  namespace: {{ include "ha-controller.namespace" . }}
+  labels:
+    app: {{ include "ha-controller.fullname" . }}
+rules:
+  # Ring state and failover tracking ConfigMaps
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Postgres pod readiness checks and spilo-role label queries
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  # Cilium annotation flips and NodePort creation
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  # Credential secret sync between clusters
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update"]
+  # Namespace creation on spare cluster
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create"]
+  # Zalando PostgreSQL CRD — remove standby spec, patch pg_hba, delete for clean rebuild
+  - apiGroups: ["acid.zalan.do"]
+    resources: ["postgresqls"]
+    verbs: ["get", "patch", "update", "delete"]
+  # PVC cleanup after standby teardown
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "ha-controller.fullname" . }}
+  namespace: {{ include "ha-controller.namespace" . }}
+  labels:
+    app: {{ include "ha-controller.fullname" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "ha-controller.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "ha-controller.fullname" . }}
+    namespace: {{ include "ha-controller.namespace" . }}

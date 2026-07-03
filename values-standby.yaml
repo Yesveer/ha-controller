@@ -1,0 +1,130 @@
+# Cluster2 - STANDBY postgres (streams from cluster1)
+# standbyCluster.host will be set at deploy time to cluster1's NodePort IP
+global:
+  repository: ghcr.io/zalando
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  storageClass: "local-path"
+  postgresql:
+    architecture:
+      standalone: false
+    external:
+      host: ""
+      port: ""
+      user: ""
+      database: ""
+      password: ""
+  auditdb:
+    host: ''
+    port: ''
+    database: ''
+    username: ''
+    password: ''
+
+postgresqlHA:
+  pgVersion: '15'
+  maxconnections: "300"
+  creds:
+    user: 'ccs'
+    pass: 'ccsdbadmin'
+  replicaCount: '1'
+  loadBalancer:
+    master: false
+    replica: false
+  standbyCluster:
+    enabled: true
+    host: "172.16.108.39"   # cluster1 node IP
+    port: "32432"           # NodePort exposed on cluster1
+  volume:
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  pg_hba: []
+  monitoring:
+    enabled: false
+
+postgres-operator:
+  enabled: true
+  global:
+    repository: ghcr.io/zalando
+    imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  configGeneral:
+    docker_image: ghcr.io/zalando/spilo-16:3.2-p3
+  configMajorVersionUpgrade:
+    major_version_upgrade_mode: "off"
+    minimal_major_version: "12"
+    target_major_version: "16"
+  configKubernetes:
+    enable_cross_namespace_secret: false
+    enable_sidecars: true
+    storage_resize_mode: pvc
+    watched_namespace: "*"
+    enable_pod_antiaffinity: false
+    pod_antiaffinity_topology_key: "kubernetes.io/hostname"
+  configConnectionPooler:
+    connection_pooler_image: "docker.io/coredgeio/pgbouncer:master-32"
+    connection_pooler_max_db_connections: 500
+  resources:
+    limits:
+      cpu: 400m
+      memory: 500Mi
+    requests:
+      cpu: 100m
+      memory: 250Mi
+  serviceAccount:
+    name: "postgresql-operator"
+
+pgcluster:
+  name: "keycloak"
+  postgresVersion: 15
+  replica: "1"
+  loadBalancer:
+    master: false
+    replica: false
+  standbyCluster:
+    enabled: true
+    host: "172.16.108.39"   # cluster1 node IP
+    port: "32433"           # NodePort for keycloak replication on cluster1
+  configurationOverride:
+    maxConnections: "100"
+  connectionPooler:
+    instances: "1"
+  volume:
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  pg_hba: []
+  monitoring:
+    enabled: false
+
+images:
+  spilo:
+    repository: ghcr.io/zalando
+    image: spilo-16
+    tag: "3.2-p3"
+  postgres:
+    repository: docker.io/library
+    image: postgres
+    tag: "15"
+  busybox:
+    repository: docker.io/library
+    image: busybox
+  postgres-exporter:
+    repository: quay.io/prometheuscommunity
+    image: postgres-exporter
+    tag: "v0.15.0"
+  kubectl:
+    repository: bitnami
+    image: kubectl
+    tag: "latest"
